@@ -179,6 +179,22 @@ namespace DeejNG.Services
 
 
                 }
+
+                bool repairedButtonPages = false;
+                foreach (var profile in _profileCollection.Profiles)
+                {
+                    if (profile.Settings?.RestoreMisassignedSecondPageButtonMappings() == true)
+                    {
+                        profile.LastModified = DateTime.Now;
+                        repairedButtonPages = true;
+                    }
+                }
+
+                if (repairedButtonPages)
+                {
+                    Debug.WriteLine("[ProfileManager] Restored misassigned Page 2 button mappings.");
+                    SaveProfiles();
+                }
             }
             catch (Exception ex)
             {

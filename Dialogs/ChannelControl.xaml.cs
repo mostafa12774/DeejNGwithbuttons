@@ -124,6 +124,7 @@ namespace DeejNG.Dialogs
             Loaded += ChannelControl_Loaded;                   // Called when the control is added to the visual tree
             Unloaded += ChannelControl_Unloaded;               // Called when the control is removed from the visual tree
             MouseDoubleClick += ChannelControl_MouseDoubleClick; // Allow editing or selection on double-click
+            VolumeSlider.ValueChanged += VolumeSlider_ValueChanged;
 
             // Initialize a DispatcherTimer to update VU meter visuals at high frequency (every 25ms)
             _meterUpdateTimer = new DispatcherTimer
@@ -255,7 +256,7 @@ namespace DeejNG.Dialogs
             MuteButton.IsChecked = muted;  // Reflect change in the UI control
             UpdateMuteButtonVisual();      // Update any related visual styling (e.g., icon color)
             _suppressEvents = false;       // Re-enable events
-            
+
             // If requested, apply the mute state to audio devices
             // This is used for hardware button presses and inline mute, but NOT for 
             // external audio session notifications (which would create a feedback loop)
@@ -273,6 +274,7 @@ namespace DeejNG.Dialogs
         {
             _suppressEvents = true;        // Prevent event handlers from reacting to slider change
             VolumeSlider.Value = level;    // Update the slider UI
+            SyncMuteStateFromVolume(level, raiseEvent: false);
             _suppressEvents = false;       // Re-enable events
         }
 
@@ -471,6 +473,14 @@ namespace DeejNG.Dialogs
             VolumeOrMuteChanged?.Invoke(_audioTargets, CurrentVolume, _isMuted);
         }
 
+        private void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_suppressEvents) return;
+
+            float level = (float)VolumeSlider.Value;
+            SyncMuteStateFromVolume(level, raiseEvent: true);
+        }
+
         private void RecalculateSegmentRects(SKImageInfo info, int segmentCount)
         {
             if (_segmentRects.Length != segmentCount)
@@ -589,6 +599,28 @@ namespace DeejNG.Dialogs
         private void UpdateMuteButtonEnabled()
         {
             MuteButton.IsEnabled = _audioTargets.Count > 0;
+        }
+
+        private void SyncMuteStateFromVolume(float level, bool raiseEvent)
+        {
+            bool shouldMute = level <= 0.00f;
+            if (_isMuted == shouldMute)
+            {
+                if (raiseEvent)
+                {
+                    VolumeOrMuteChanged?.Invoke(_audioTargets, level, _isMuted);
+                }
+                return;
+            }
+
+            _isMuted = shouldMute;
+            MuteButton.IsChecked = _isMuted;
+            UpdateMuteButtonVisual();
+
+            if (raiseEvent)
+            {
+                VolumeOrMuteChanged?.Invoke(_audioTargets, level, _isMuted);
+            }
         }
 
         private void UpdateMuteButtonVisual()

@@ -174,6 +174,12 @@ namespace DeejNG
         // Track toggle state for latching buttons (PlayPause)
         private bool _playPauseState = false;
 
+        private int _activeButtonPageIndex = 0;
+
+        private readonly Dictionary<int, DispatcherTimer> _runHoldTimers = new();
+        private readonly HashSet<int> _runHoldTriggeredButtons = new();
+        private readonly Dictionary<int, bool> _runButtonPressedState = new();
+
         private Dictionary<string, IAudioSessionEventsHandler> _registeredHandlers = new();
 
         private int _sessionCacheHitCount = 0;
@@ -966,11 +972,17 @@ namespace DeejNG
             {
                 if (sender is Border border && border.DataContext is ButtonIndicatorViewModel viewModel)
                 {
+                    if (viewModel.ButtonIndex == 4)
+                    {
+                        _activeButtonPageIndex = _activeButtonPageIndex == 0 ? 1 : 0;
+                        UpdateButtonIndicators();
+                        return;
+                    }
+
                     var settings = _settingsManager.AppSettings;
                     if (settings == null || settings.ButtonMappings == null) return;
 
-                    // Find the mapping for this button
-                    var mapping = settings.ButtonMappings.FirstOrDefault(m => m.ButtonIndex == viewModel.ButtonIndex);
+                    var mapping = GetActivePageButtonMapping(viewModel.ButtonIndex);
                     if (mapping == null || mapping.Action == ButtonAction.None) return;
 
                     // Ensure button handler is initialized
@@ -987,12 +999,10 @@ namespace DeejNG
                                             mapping.Action == ButtonAction.MediaPrevious ||
                                             mapping.Action == ButtonAction.MediaStop;
 
-                    // For momentary buttons, briefly show pressed state
                     if (isMomentaryAction)
                     {
                         viewModel.IsPressed = true;
 
-                        // Reset after a brief delay
                         Task.Delay(150).ContinueWith(_ =>
                         {
                             Dispatcher.BeginInvoke(() =>
@@ -1002,12 +1012,8 @@ namespace DeejNG
                         });
                     }
 
-
-
-                    // Execute the action
                     _buttonActionHandler.ExecuteAction(mapping);
 
-                    // Update indicator for latched buttons
                     if (isMuteAction)
                     {
                         bool muteState = false;
@@ -1557,6 +1563,10 @@ namespace DeejNG
                 ButtonAction.MuteChannel => "🔇",
                 ButtonAction.GlobalMute => "🔕",
                 ButtonAction.ToggleInputOutput => "🔄",
+                ButtonAction.LaunchApp => "🚀",
+                ButtonAction.SendKey => "🔑",
+                ButtonAction.RunCommand => "⚙",
+                ButtonAction.TypeText => "⌨",
                 _ => "🔘"
             };
         }
@@ -1569,12 +1579,16 @@ namespace DeejNG
             string actionText = mapping.Action switch
             {
                 ButtonAction.MediaPlayPause => "Play/Pause",
-                ButtonAction.MediaNext => "Next Track",
-                ButtonAction.MediaPrevious => "Previous Track",
+                ButtonAction.MediaNext => "Next",
+                ButtonAction.MediaPrevious => "Previous",
                 ButtonAction.MediaStop => "Stop",
                 ButtonAction.MuteChannel => $"Mute Ch{mapping.TargetChannelIndex + 1}",
-                ButtonAction.GlobalMute => "Global Mute",
+                ButtonAction.GlobalMute => "Mute All",
                 ButtonAction.ToggleInputOutput => "Toggle I/O",
+                ButtonAction.LaunchApp => "Launch",
+                ButtonAction.SendKey => "Key",
+                ButtonAction.RunCommand => "Command",
+                ButtonAction.TypeText => "Text",
                 _ => mapping.Action.ToString()
             };
 
@@ -1586,7 +1600,17 @@ namespace DeejNG
             if (mapping.Action == ButtonAction.None)
                 return "No action assigned to this button";
 
-            return $"Button {mapping.ButtonIndex + 1}: {GetButtonActionText(mapping)}";
+            string parameter = mapping.Action switch
+            {
+                ButtonAction.LaunchApp => mapping.CustomParameter,
+                ButtonAction.SendKey => mapping.CustomParameter,
+                ButtonAction.RunCommand => mapping.CustomParameter,
+                ButtonAction.TypeText => mapping.CustomParameter,
+                _ => string.Empty
+            };
+
+            string suffix = string.IsNullOrWhiteSpace(parameter) ? string.Empty : $"\n{parameter}";
+            return $"Button {mapping.ButtonIndex + 1}: {GetButtonActionText(mapping)}{suffix}";
         }
 
         private float GetUnmappedApplicationsPeakLevelOptimized(HashSet<string> mappedApplications, SessionCollection sessions)
@@ -1639,6 +1663,16 @@ namespace DeejNG
         /// Handles button press events from the serial manager.
         /// OPTIMIZATION: Uses single dispatcher call to reduce handle accumulation over time.
         /// </summary>
+        private ButtonMapping? GetActivePageButtonMapping(int buttonIndex)
+        {
+            var settings = _settingsManager.AppSettings;
+            if (settings?.ButtonMappings == null)
+                return null;
+
+            return settings.ButtonMappings
+                .FirstOrDefault(m => m.ButtonIndex == buttonIndex && m.PageIndex == _activeButtonPageIndex);
+        }
+
         private void HandleButtonPress(int buttonIndex, bool isPressed)
         {
 
@@ -1647,8 +1681,17 @@ namespace DeejNG
                 var settings = _settingsManager.AppSettings;
                 if (settings == null || settings.ButtonMappings == null) return;
 
-                // Find the mapping for this button
-                var mapping = settings.ButtonMappings.FirstOrDefault(m => m.ButtonIndex == buttonIndex);
+                if (buttonIndex == 4)
+                {
+                    if (isPressed)
+                    {
+                        _activeButtonPageIndex = _activeButtonPageIndex == 0 ? 1 : 0;
+                        UpdateButtonIndicators();
+                    }
+                    return;
+                }
+
+                var mapping = GetActivePageButtonMapping(buttonIndex);
                 if (mapping == null) return;
 
                 // Determine button type:
@@ -1681,6 +1724,53 @@ namespace DeejNG
                         {
                             indicator.IsPressed = isPressed;
                         }
+                    }
+
+                    if (mapping.Action == ButtonAction.RunCommand || mapping.Action == ButtonAction.SendKey)
+                    {
+                        if (isPressed)
+                        {
+                            _runButtonPressedState[buttonIndex] = true;
+                            _runHoldTriggeredButtons.Remove(buttonIndex);
+
+                            if (!_runHoldTimers.TryGetValue(buttonIndex, out var holdTimer))
+                            {
+                                holdTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+                                holdTimer.Tick += (_, __) =>
+                                {
+                                    if (!_runButtonPressedState.TryGetValue(buttonIndex, out bool stillPressed) || !stillPressed)
+                                    {
+                                        holdTimer.Stop();
+                                        _runHoldTimers.Remove(buttonIndex);
+                                        return;
+                                    }
+
+                                    _runHoldTriggeredButtons.Add(buttonIndex);
+                                    _buttonActionHandler.ExecuteAction(mapping, isHoldAction: true);
+                                    holdTimer.Stop();
+                                    _runHoldTimers.Remove(buttonIndex);
+                                };
+                                _runHoldTimers[buttonIndex] = holdTimer;
+                            }
+
+                            holdTimer.Start();
+                            return;
+                        }
+
+                        _runButtonPressedState[buttonIndex] = false;
+                        if (_runHoldTimers.TryGetValue(buttonIndex, out var releaseTimer))
+                        {
+                            releaseTimer.Stop();
+                            _runHoldTimers.Remove(buttonIndex);
+                        }
+
+                        if (!_runHoldTriggeredButtons.Contains(buttonIndex))
+                        {
+                            _buttonActionHandler.ExecuteAction(mapping, isHoldAction: false);
+                        }
+
+                        _runHoldTriggeredButtons.Remove(buttonIndex);
+                        return;
                     }
 
                     // Only process actions on button press (not release)
@@ -4020,15 +4110,20 @@ namespace DeejNG
             try
             {
                 var settings = _settingsManager.AppSettings;
+                string pageLabel = _activeButtonPageIndex == 0 ? "Page 1" : "Page 2";
+                if (ButtonIndicatorsPageLabel != null)
+                {
+                    ButtonIndicatorsPageLabel.Text = $"Buttons • {pageLabel}";
+                }
 
                 _buttonIndicators.Clear();
 
-                // Show indicators for all configured button mappings
                 if (settings?.ButtonMappings != null && settings.ButtonMappings.Count > 0)
                 {
-                    foreach (var mapping in settings.ButtonMappings.OrderBy(m => m.ButtonIndex))
+                    foreach (var mapping in settings.ButtonMappings
+                        .Where(m => m.ButtonIndex < 4 && m.PageIndex == _activeButtonPageIndex)
+                        .OrderBy(m => m.ButtonIndex))
                     {
-                        // For mute buttons, initialize indicator to show current mute state
                         bool initialState = false;
                         bool isMuteAction = mapping.Action == ButtonAction.MuteChannel ||
                                            mapping.Action == ButtonAction.GlobalMute;
@@ -4053,18 +4148,28 @@ namespace DeejNG
                             Action = mapping.Action,
                             ActionText = GetButtonActionText(mapping),
                             Icon = GetButtonActionIcon(mapping.Action),
-                            ToolTip = GetButtonActionTooltip(mapping),
+                            ToolTip = string.IsNullOrWhiteSpace(mapping.FriendlyName) ? GetButtonActionTooltip(mapping) : $"{mapping.FriendlyName} — {GetButtonActionTooltip(mapping)}",
+                            Label = string.IsNullOrWhiteSpace(mapping.FriendlyName) ? string.Empty : mapping.FriendlyName,
                             IsPressed = initialState
                         };
 
                         _buttonIndicators.Add(indicator);
                     }
 
-                    // Set ItemsSource only if not already set (first time initialization)
+                    var switcherIndicator = new ButtonIndicatorViewModel
+                    {
+                        ButtonIndex = 4,
+                        Action = ButtonAction.None,
+                        ActionText = $"Next Page ({(pageLabel == "Page 1" ? "Page 2" : "Page 1")})",
+                        Icon = "🔁",
+                        ToolTip = "Switch to the other button page",
+                        IsPressed = false
+                    };
+                    _buttonIndicators.Add(switcherIndicator);
+
                     if (ButtonIndicatorsList.ItemsSource == null)
                     {
                         ButtonIndicatorsList.ItemsSource = _buttonIndicators;
-
                     }
 
                     ButtonIndicatorsPanel.Visibility = Visibility.Visible;

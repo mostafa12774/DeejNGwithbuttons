@@ -43,6 +43,26 @@ namespace DeejNG.Models
         /// <summary>
         /// Toggle input/output mode for a specific channel.
         /// </summary>
-        ToggleInputOutput = 7
+        ToggleInputOutput = 7,
+
+        /// <summary>
+        /// Launch a program or file using the configured path.
+        /// </summary>
+        LaunchApp = 8,
+
+        /// <summary>
+        /// Send a keyboard key press using the configured key name.
+        /// </summary>
+        SendKey = 9,
+
+        /// <summary>
+        /// Run a shell command using the configured command string.
+        /// </summary>
+        RunCommand = 10,
+
+        /// <summary>
+        /// Type a custom text snippet into the currently focused app.
+        /// </summary>
+        TypeText = 11
     }
 }

@@ -7,6 +7,14 @@ namespace DeejNG.Core.Interfaces
     /// Allows MainWindow to subscribe to connection lifecycle events uniformly.
     /// </summary>
     public interface IConnectionManager : IDisposable
+
+
+
+
+
+
+
+    
     {
         bool IsConnected { get; }
 

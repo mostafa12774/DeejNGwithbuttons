@@ -20,6 +20,7 @@ namespace DeejNG.Dialogs
 
         private AppSettings _settings;
         private ObservableCollection<ButtonMappingViewModel> _buttonMappings = new();
+        private int _activeEditPageIndex = 0;
 
         #endregion
 
@@ -105,27 +106,61 @@ namespace DeejNG.Dialogs
         {
             _buttonMappings.Clear();
 
-            // Show all 8 button slots (users can configure ahead of time)
-            const int maxButtons = 8;
+            const int buttonCount = 4;
+            const int pageCount = 2;
 
-            for (int i = 0; i < maxButtons; i++)
+            for (int page = 0; page < pageCount; page++)
             {
-                var existingMapping = _settings?.ButtonMappings?.FirstOrDefault(m => m.ButtonIndex == i);
-
-                var viewModel = new ButtonMappingViewModel
+                for (int buttonIndex = 0; buttonIndex < buttonCount; buttonIndex++)
                 {
-                    ButtonIndex = i,
-                    Action = existingMapping?.Action ?? ButtonAction.None,
-                    TargetChannelIndex = existingMapping?.TargetChannelIndex ?? -1
-                };
+                    var existingMapping = _settings?.ButtonMappings?.FirstOrDefault(m => m.ButtonIndex == buttonIndex && m.PageIndex == page);
 
-                _buttonMappings.Add(viewModel);
+                    var viewModel = new ButtonMappingViewModel
+                    {
+                        ButtonIndex = buttonIndex,
+                        PageIndex = page,
+                        Action = existingMapping?.Action ?? ButtonAction.None,
+                        TargetChannelIndex = existingMapping?.TargetChannelIndex ?? -1,
+                        CustomParameter = existingMapping?.CustomParameter ?? string.Empty,
+                        FriendlyName = existingMapping?.FriendlyName ?? string.Empty
+                    };
+
+                    if (existingMapping?.Action == ButtonAction.SendKey)
+                    {
+                        var parts = existingMapping.CustomParameter.Split(new[] { "||" }, StringSplitOptions.None);
+                        viewModel.PressKey = parts.Length > 0 ? parts[0].Trim() : string.Empty;
+                        viewModel.HoldKey = parts.Length > 1 ? parts[1].Trim() : string.Empty;
+                    }
+
+                    _buttonMappings.Add(viewModel);
+                }
             }
 
-            // Set ItemsSource if the control is initialized
             if (ButtonMappingsItemsControl != null)
             {
                 ButtonMappingsItemsControl.ItemsSource = _buttonMappings;
+            }
+
+            RefreshButtonMappingsView();
+        }
+
+        private void RefreshButtonMappingsView()
+        {
+            if (ButtonMappingsItemsControl?.ItemsSource == null)
+                return;
+
+            var view = System.Windows.Data.CollectionViewSource.GetDefaultView(ButtonMappingsItemsControl.ItemsSource);
+            if (view != null)
+            {
+                view.Filter = item =>
+                {
+                    if (item is ButtonMappingViewModel vm)
+                    {
+                        return vm.PageIndex == _activeEditPageIndex;
+                    }
+                    return false;
+                };
+                view.Refresh();
             }
         }
 
@@ -135,6 +170,15 @@ namespace DeejNG.Dialogs
         private void ButtonAction_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             // The binding handles this automatically via NeedsTargetChannel property
+        }
+
+        private void PageSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (PageSelectorComboBox?.SelectedIndex is int selectedIndex)
+            {
+                _activeEditPageIndex = selectedIndex;
+                RefreshButtonMappingsView();
+            }
         }
 
         /// <summary>
@@ -155,18 +199,33 @@ namespace DeejNG.Dialogs
         {
             _settings.ButtonMappings = new List<ButtonMapping>();
 
-            // Only save button mappings that have actions configured
             foreach (var viewModel in _buttonMappings.Where(vm => vm.Action != ButtonAction.None))
             {
+                string customParameter = viewModel.Action == ButtonAction.SendKey
+                    ? BuildSendKeyParameter(viewModel.PressKey, viewModel.HoldKey)
+                    : viewModel.CustomParameter;
+
                 _settings.ButtonMappings.Add(new ButtonMapping
                 {
                     ButtonIndex = viewModel.ButtonIndex,
+                    PageIndex = viewModel.PageIndex,
                     Action = viewModel.Action,
                     TargetChannelIndex = viewModel.TargetChannelIndex,
-                    FriendlyName = $"Button {viewModel.ButtonIndex + 1}"
+                    CustomParameter = customParameter,
+                    FriendlyName = string.IsNullOrWhiteSpace(viewModel.FriendlyName)
+                        ? $"Button {viewModel.ButtonIndex + 1} Page {viewModel.PageIndex + 1}"
+                        : viewModel.FriendlyName
                 });
             }
         }
+
+            private static string BuildSendKeyParameter(string pressKey, string holdKey)
+            {
+                var parts = new List<string>();
+                if (!string.IsNullOrWhiteSpace(pressKey)) parts.Add(pressKey.Trim());
+                if (!string.IsNullOrWhiteSpace(holdKey)) parts.Add(holdKey.Trim());
+                return string.Join("||", parts);
+            }
 
         #endregion
 
@@ -178,8 +237,12 @@ namespace DeejNG.Dialogs
         public class ButtonMappingViewModel : INotifyPropertyChanged
         {
             private int _buttonIndex;
+            private int _pageIndex;
             private ButtonAction _action;
             private int _targetChannelIndex;
+            private string _customParameter = string.Empty;
+            private string _pressKey = string.Empty;
+            private string _holdKey = string.Empty;
 
             public int ButtonIndex
             {
@@ -194,6 +257,19 @@ namespace DeejNG.Dialogs
 
             public string ButtonIndexDisplay => $"Button {ButtonIndex + 1}";
 
+            public int PageIndex
+            {
+                get => _pageIndex;
+                set
+                {
+                    _pageIndex = value;
+                    OnPropertyChanged(nameof(PageIndex));
+                    OnPropertyChanged(nameof(PageDisplay));
+                }
+            }
+
+            public string PageDisplay => PageIndex == 1 ? "Page 2" : "Page 1";
+
             public ButtonAction Action
             {
                 get => _action;
@@ -203,20 +279,60 @@ namespace DeejNG.Dialogs
                     OnPropertyChanged(nameof(Action));
                     OnPropertyChanged(nameof(ActionIndex));
                     OnPropertyChanged(nameof(NeedsTargetChannel));
+                    OnPropertyChanged(nameof(NeedsCustomParameter));
+                    OnPropertyChanged(nameof(NeedsKeySelection));
+                    OnPropertyChanged(nameof(NeedsTextParameter));
+                    OnPropertyChanged(nameof(CustomParameterPlaceholder));
                 }
             }
 
             public int ActionIndex
             {
-                get => (int)_action;
+                get => GetActionIndex(_action);
                 set
                 {
-                    _action = (ButtonAction)value;
+                    _action = GetActionFromIndex(value);
                     OnPropertyChanged(nameof(Action));
                     OnPropertyChanged(nameof(ActionIndex));
                     OnPropertyChanged(nameof(NeedsTargetChannel));
+                    OnPropertyChanged(nameof(NeedsCustomParameter));
+                    OnPropertyChanged(nameof(NeedsKeySelection));
+                    OnPropertyChanged(nameof(NeedsTextParameter));
+                    OnPropertyChanged(nameof(CustomParameterPlaceholder));
                 }
             }
+
+            private static int GetActionIndex(ButtonAction action) => action switch
+            {
+                ButtonAction.None => 0,
+                ButtonAction.MediaPlayPause => 1,
+                ButtonAction.MediaNext => 2,
+                ButtonAction.MediaPrevious => 3,
+                ButtonAction.MediaStop => 4,
+                ButtonAction.MuteChannel => 5,
+                ButtonAction.GlobalMute => 6,
+                ButtonAction.LaunchApp => 7,
+                ButtonAction.SendKey => 8,
+                ButtonAction.RunCommand => 9,
+                ButtonAction.TypeText => 10,
+                _ => 0
+            };
+
+            private static ButtonAction GetActionFromIndex(int index) => index switch
+            {
+                0 => ButtonAction.None,
+                1 => ButtonAction.MediaPlayPause,
+                2 => ButtonAction.MediaNext,
+                3 => ButtonAction.MediaPrevious,
+                4 => ButtonAction.MediaStop,
+                5 => ButtonAction.MuteChannel,
+                6 => ButtonAction.GlobalMute,
+                7 => ButtonAction.LaunchApp,
+                8 => ButtonAction.SendKey,
+                9 => ButtonAction.RunCommand,
+                10 => ButtonAction.TypeText,
+                _ => ButtonAction.None
+            };
 
             public int TargetChannelIndex
             {
@@ -245,7 +361,91 @@ namespace DeejNG.Dialogs
                 }
             }
 
+            public string CustomParameter
+            {
+                get => _customParameter;
+                set
+                {
+                    _customParameter = value ?? string.Empty;
+                    OnPropertyChanged(nameof(CustomParameter));
+                }
+            }
+
+            private string _friendlyName = string.Empty;
+            public string FriendlyName
+            {
+                get => _friendlyName;
+                set
+                {
+                    _friendlyName = value ?? string.Empty;
+                    OnPropertyChanged(nameof(FriendlyName));
+                }
+            }
+
+            public string PressKey
+            {
+                get => _pressKey;
+                set
+                {
+                    _pressKey = value ?? string.Empty;
+                    OnPropertyChanged(nameof(PressKey));
+                    if (_action == ButtonAction.SendKey)
+                    {
+                        CustomParameter = BuildSendKeyParameter(_pressKey, _holdKey);
+                    }
+                }
+            }
+
+            public string HoldKey
+            {
+                get => _holdKey;
+                set
+                {
+                    _holdKey = value ?? string.Empty;
+                    OnPropertyChanged(nameof(HoldKey));
+                    if (_action == ButtonAction.SendKey)
+                    {
+                        CustomParameter = BuildSendKeyParameter(_pressKey, _holdKey);
+                    }
+                }
+            }
+
+            public string CustomParameterPlaceholder => _action switch
+            {
+                ButtonAction.LaunchApp => "Path to .exe, .bat, or shortcut",
+                ButtonAction.SendKey => "Choose a key to send",
+                ButtonAction.RunCommand => "Press command || Hold command (e.g. notepad.exe || cmd /c start chrome.exe)",
+                ButtonAction.TypeText => "Text to type (e.g. Hello world)",
+                _ => "Optional parameter"
+            };
+
             public bool NeedsTargetChannel => _action == ButtonAction.MuteChannel;
+
+            public bool IsPageSwitcherButton => ButtonIndex == 4;
+
+            public bool ShowForEditing => !IsPageSwitcherButton;
+
+            public bool NeedsCustomParameter => _action == ButtonAction.LaunchApp || _action == ButtonAction.SendKey || _action == ButtonAction.RunCommand || _action == ButtonAction.TypeText;
+
+            public bool NeedsKeySelection => _action == ButtonAction.SendKey;
+
+            public bool NeedsTextParameter => _action == ButtonAction.LaunchApp || _action == ButtonAction.RunCommand || _action == ButtonAction.TypeText;
+
+            public IReadOnlyList<string> AvailableKeyNames { get; } = new[]
+            {
+                "Enter", "Escape", "Tab", "Space", "Backspace",
+                "Up", "Down", "Left", "Right",
+                "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24",
+                "LeftCtrl", "RightCtrl", "LeftAlt", "RightAlt", "LeftShift", "RightShift", "LWin", "RWin"
+            };
+
+            private static string BuildSendKeyParameter(string pressKey, string holdKey)
+            {
+                var parts = new List<string>();
+                if (!string.IsNullOrWhiteSpace(pressKey)) parts.Add(pressKey.Trim());
+                if (!string.IsNullOrWhiteSpace(holdKey)) parts.Add(holdKey.Trim());
+                return string.Join("||", parts);
+            }
 
             public event PropertyChangedEventHandler? PropertyChanged;
 

@@ -42,6 +42,8 @@
       <AutoGen>True</AutoGen>
       <DependentUpon>Settings.settings</DependentUpon>
     </Compile>
+    <Compile Remove="DeejNG.Tests/**/*.cs" />
+    <None Remove="DeejNG.Tests/**" />
   </ItemGroup>
 
   <ItemGroup>

@@ -242,7 +242,10 @@ namespace DeejNG.Services
 
                     AppSettings = JsonSerializer.Deserialize<AppSettings>(json) ?? new AppSettings();
 
-
+                    if (AppSettings.RestoreMisassignedSecondPageButtonMappings())
+                    {
+                        Debug.WriteLine("[Settings] Restored misassigned Page 2 button mappings.");
+                    }
 
                     // Validate and correct overlay position for current display configuration
                     ValidateAndCorrectOverlayPosition();

@@ -155,6 +155,41 @@ namespace DeejNG.Classes
         /// </summary>
         public List<ButtonMapping> ButtonMappings { get; set; } = new();
 
+        public bool RestoreMisassignedSecondPageButtonMappings()
+        {
+            if (ButtonMappings == null)
+                return false;
+
+            bool restored = false;
+            foreach (var mapping in ButtonMappings)
+            {
+                if (mapping.ButtonIndex is < 0 or > 3 || mapping.PageIndex != 0 ||
+                    !string.Equals(
+                        mapping.FriendlyName,
+                        $"Button {mapping.ButtonIndex + 1} Page 2",
+                        StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                bool hasPageOneMapping = ButtonMappings.Any(candidate =>
+                    !ReferenceEquals(candidate, mapping) &&
+                    candidate.ButtonIndex == mapping.ButtonIndex &&
+                    candidate.PageIndex == 0);
+                bool hasPageTwoMapping = ButtonMappings.Any(candidate =>
+                    candidate.ButtonIndex == mapping.ButtonIndex &&
+                    candidate.PageIndex == 1);
+
+                if (hasPageOneMapping && !hasPageTwoMapping)
+                {
+                    mapping.PageIndex = 1;
+                    restored = true;
+                }
+            }
+
+            return restored;
+        }
+
         /// <summary>
         /// Gets or sets the baud rate used for the serial connection.
         /// </summary>

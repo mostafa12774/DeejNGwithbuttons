@@ -18,6 +18,7 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="/Themes/Styles.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
             <shell:WindowChrome x:Key="Chrome" CaptionHeight="0" CornerRadius="8,8,8,8" ResizeBorderThickness="0" GlassFrameThickness="0" UseAeroCaptionButtons="False" />
         </ResourceDictionary>
     </Window.Resources>
@@ -77,6 +78,42 @@
                                 </StackPanel>
                             </Border>
 
+                            <StackPanel Margin="0,8,0,16">
+                                <TextBlock Text="Choose the active page for the 4 action buttons. Button 5 switches pages." Style="{StaticResource SubtitleTextBlock}" Margin="0,0,0,8"/>
+                                <ComboBox x:Name="PageSelectorComboBox"
+                                          Width="220"
+                                          HorizontalAlignment="Left"
+                                          SelectedIndex="0"
+                                          SelectionChanged="PageSelector_SelectionChanged">
+                                    <ComboBoxItem Content="Page 1 (Buttons 1-4)"/>
+                                    <ComboBoxItem Content="Page 2 (Buttons 1-4)"/>
+                                </ComboBox>
+                            </StackPanel>
+
+                            <Border BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="4"
+                                    Padding="12"
+                                    Margin="0,0,0,16"
+                                    Background="{DynamicResource SurfaceBrush}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="80" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                        <TextBlock Text="Button 5" Style="{StaticResource LabelTextBlock}"/>
+                                        <TextBlock Text="Page Switcher" Style="{StaticResource SubtitleTextBlock}" FontSize="10" Margin="0,2,0,0"/>
+                                    </StackPanel>
+
+                                    <TextBlock Grid.Column="1"
+                                               Text="Button 5 is reserved and always switches between Page 1 and Page 2. Configure only Buttons 1-4 here."
+                                               TextWrapping="Wrap"
+                                               Style="{StaticResource SubtitleTextBlock}"/>
+                                </Grid>
+                            </Border>
+
                             <ItemsControl x:Name="ButtonMappingsItemsControl" Margin="0,8,0,0">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -89,30 +126,58 @@
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="80"/>
                                                     <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="180"/>
                                                     <ColumnDefinition Width="100"/>
                                                 </Grid.ColumnDefinitions>
 
-                                                <TextBlock Grid.Column="0"
-                                                           Text="{Binding ButtonIndexDisplay}"
-                                                           Style="{StaticResource LabelTextBlock}"
-                                                           VerticalAlignment="Center"/>
+                                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding ButtonIndexDisplay}" Style="{StaticResource LabelTextBlock}"/>
+                                                    <TextBlock Text="{Binding PageDisplay}" Style="{StaticResource SubtitleTextBlock}" FontSize="10" Margin="0,2,0,0"/>
+                                                </StackPanel>
 
-                                                <ComboBox Grid.Column="1"
-                                                          SelectedIndex="{Binding ActionIndex, Mode=TwoWay}"
-                                                          Style="{StaticResource ModernComboBox}"
-                                                          Margin="8,0"
-                                                          SelectionChanged="ButtonAction_SelectionChanged">
-                                                    <ComboBoxItem Content="None"/>
-                                                    <ComboBoxItem Content="Media Play/Pause"/>
-                                                    <ComboBoxItem Content="Media Next"/>
-                                                    <ComboBoxItem Content="Media Previous"/>
-                                                    <ComboBoxItem Content="Media Stop"/>
-                                                    <ComboBoxItem Content="Mute Channel"/>
-                                                    <ComboBoxItem Content="Global Mute"/>
-                                                </ComboBox>
+                                                <StackPanel Grid.Column="1">
+                                                                                                    <ComboBox
+                                                                                                          SelectedIndex="{Binding ActionIndex, Mode=TwoWay}"
+                                                                                                          Style="{StaticResource ModernComboBox}"
+                                                                                                          Margin="8,0"
+                                                                                                          SelectionChanged="ButtonAction_SelectionChanged">
+                                                                                                        <ComboBoxItem Content="None"/>
+                                                                                                        <ComboBoxItem Content="Media Play/Pause"/>
+                                                                                                        <ComboBoxItem Content="Media Next"/>
+                                                                                                        <ComboBoxItem Content="Media Previous"/>
+                                                                                                        <ComboBoxItem Content="Media Stop"/>
+                                                                                                        <ComboBoxItem Content="Mute Channel"/>
+                                                                                                        <ComboBoxItem Content="Global Mute"/>
+                                                                                                        <ComboBoxItem Content="Launch App"/>
+                                                                                                        <ComboBoxItem Content="Send Key"/>
+                                                                                                        <ComboBoxItem Content="Run Command"/>
+                                                                                                        <ComboBoxItem Content="Type Text"/>
+                                                                                                    </ComboBox>
+                                                                                                    <TextBox Text="{Binding FriendlyName, Mode=TwoWay}"
+                                                                                                             Margin="8,6,0,0"
+                                                                                                             ToolTip="Optional nickname for this button (shown in UI)"
+                                                                                                              />
+                                                                                                </StackPanel>
 
-                                                <TextBox Grid.Column="2"
+                                                <StackPanel Grid.Column="2" Margin="8,0,0,0">
+                                                    <StackPanel Visibility="{Binding NeedsKeySelection, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                        <TextBlock Text="Press" Style="{StaticResource LabelTextBlock}" Margin="0,0,0,4"/>
+                                                        <ComboBox ItemsSource="{Binding AvailableKeyNames}"
+                                                                  SelectedItem="{Binding PressKey, Mode=TwoWay}"
+                                                                  Style="{StaticResource ModernComboBox}" Margin="0,0,0,8"/>
+                                                        <TextBlock Text="Hold" Style="{StaticResource LabelTextBlock}" Margin="0,0,0,4"/>
+                                                        <ComboBox ItemsSource="{Binding AvailableKeyNames}"
+                                                                  SelectedItem="{Binding HoldKey, Mode=TwoWay}"
+                                                                  Style="{StaticResource ModernComboBox}"/>
+                                                    </StackPanel>
+                                                    <TextBox Text="{Binding CustomParameter, Mode=TwoWay}"
+                                                             Visibility="{Binding NeedsTextParameter, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                             ToolTip="{Binding CustomParameterPlaceholder}"/>
+                                                </StackPanel>
+
+                                                <TextBox Grid.Column="3"
                                                          Text="{Binding TargetChannelDisplay, Mode=TwoWay}"
+                                                         Visibility="{Binding NeedsTargetChannel, Converter={StaticResource BooleanToVisibilityConverter}}"
                                                          IsEnabled="{Binding NeedsTargetChannel}"
                                                          ToolTip="Target channel (1-based)"
                                                          PreviewTextInput="NumberValidationTextBox"/>

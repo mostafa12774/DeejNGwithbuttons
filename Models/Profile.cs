@@ -1,4 +1,5 @@
 using DeejNG.Classes;
+using DeejNG.Models;
 using System;
 
 namespace DeejNG.Models
@@ -81,7 +82,17 @@ namespace DeejNG.Models
                 OverlayScreenDevice = original.OverlayScreenDevice,
                 OverlayScreenBounds = original.OverlayScreenBounds,
                 OverlayOpacity = original.OverlayOpacity,
-                OverlayTextColor = original.OverlayTextColor
+                OverlayTextColor = original.OverlayTextColor,
+                NumberOfButtons = original.NumberOfButtons,
+                ButtonMappings = original.ButtonMappings?.Select(mapping => new ButtonMapping
+                {
+                    ButtonIndex = mapping.ButtonIndex,
+                    PageIndex = mapping.PageIndex,
+                    Action = mapping.Action,
+                    TargetChannelIndex = mapping.TargetChannelIndex,
+                    CustomParameter = mapping.CustomParameter,
+                    FriendlyName = mapping.FriendlyName
+                }).ToList() ?? new List<ButtonMapping>()
             };
         }
 
